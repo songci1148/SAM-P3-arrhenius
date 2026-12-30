@@ -6,7 +6,7 @@ module micro_params
 ! indices of water quantities in micro_field, e.g. qv = micro_field(:,:,:,iqv)
 integer :: iqv, iqcl, incl, inr, iqr, itabs_old, iqv_old
 integer, dimension(:), allocatable :: inci, iqit, iqir, iqib
-
+logical, public :: const_sedimentation = .false. !CS sensitivity test: if true, use constant sedimentation speed for ice and snow (0.4 m/s for snow, 0.32 m/s for ice)  
 ! SETTINGS FOR WARM RAIN MICROPHYSICS (AND DEFAULT VALUES)
 
 ! choice of warm rain microphysics scheme
@@ -121,7 +121,7 @@ real,public :: ramp_min = 0.1 !INP ramp parameter ramp_min*NumCirrusINP = at low
    logical, public :: lath3d = .false. !3d output of latent heating from micro code
 
    integer :: nmicro_proc
-   integer, parameter :: nmicro_process_rates = 34 ! save all listed names below (matches accumulation in module_mp_p3)
+   integer, parameter :: nmicro_process_rates = 41 ! save all listed names below (matches accumulation in module_mp_p3)
    integer, parameter :: nmicro_process_rates_no_iceice = nmicro_process_rates
    !no need for that: integer, parameter :: nmicro_process_rates_warm = 14
     character(len=8), dimension(nmicro_process_rates), parameter, public :: &
@@ -141,41 +141,78 @@ real,public :: ramp_min = 0.1 !INP ramp parameter ramp_min*NumCirrusINP = at low
          'qisub   ', & ! 13 sublimation of ice
          'qimlt   ', & ! 14 melting of ice
          'qcrfrz  ', & ! 15 freezing of cloud droplets & rain (sum)
-         'qinuc2  ', & ! 16 Mohler deposition freezing (mass)
-         'qinuc3  ', & ! 17 LP deposition/freezing (mass)
-         'qcheti  ', & ! 18 immersion freezing droplets (mass)
-         'qrhetc  ', & ! 19 contact freezing of rain (mass)
-         'qrheti  ', & ! 20 immersion freezing of rain (mass)
-         'qcshd   ', & ! 21 source of rain from shedding/wet growth
-         'qcmul   ', & ! 22 rime-splintering of cloud water (mass)
-         'qrmul   ', & ! 23 rime-splintering of rain (mass)
-         'ninuc   ', & ! 24 deposition freezing (number)
-         'ninuc2  ', & ! 25 Mohler deposition freezing (number)
-         'ninuc3  ', & ! 26 LP cirrus freezing (number)
-         'ncheti  ', & ! 27 immersion freezing (number)
-         'nrheti  ', & ! 28 immersion freezing rain (number)
-         'nimul   ', & ! 29 Hallet-Mossop multiplication (number)
-         'nimlt   ', & ! 30 melting (number)
-         'nisub   ', & ! 31 change in ice number from sublimation (number)
-         'nislf   ', & ! 32 change in ice number from self-collection (number)
-         'qcrfrz_h', & ! 33 homogeneous freezing (mass) (qcrfrz_hom)
-         'nrchomi '  /) ! 34 homogeneous freezing (number)
-
-   !  'ncrfrz    ', & ! number freezing of cloud droplets (qinuc + qchetc + qcheti) and rain (qrhti+qrhetc) !BG
-   !  'nchetc    ', & ! contact freezing droplets
-   !  'ncheti    ', & ! immersion freezing droplets
-   !  'nrhetc    ', & ! contact freezing rain
-   !  'nrheti    ', & ! immersion freezing rain
-   !  'nrshdr    ', & ! source for rain number from collision of rain/ice above freezing and shedding
-   !  'nimul     ', & ! change in Ni, ice multiplication from rime-splintering (not included in the paper)
-   !  'ncshdc    ', & ! source for rain number due to cloud water/ice collision above freezing  and shedding (combined with NRSHD in the paper)
-   !  'rhorime_c ', & ! density of rime (from cloud)
-   !  'rhorime_r '  /)! density of rime (from rain)
+         'qinuc23 ', & ! 16 cirrus in-situ freezing (qinuc2+qinuc3) (mass)
+         'qcheti  ', & ! 17 immersion freezing droplets (mass)
+         'qrhetc  ', & ! 18 contact freezing of rain (mass)
+         'qrheti  ', & ! 19 immersion freezing of rain (mass)
+         'qcshd   ', & ! 20 source of rain from shedding/wet growth
+         'qcmul   ', & ! 21 rime-splintering of cloud water (mass)
+         'qrmul   ', & ! 22 rime-splintering of rain (mass)
+         'ninuc   ', & ! 23 deposition freezing (number)
+         'ninuc2  ', & ! 24 cirrus deposition freezing of dust nuc
+         'ninuc3  ', & ! 25 hom freezing of sulfate solution droplets
+         'ncheti  ', & ! 26 immersion freezing (number)
+         'nrheti  ', & ! 27 immersion freezing rain (number)
+         'nimul   ', & ! 28 Hallet-Mossop multiplication (number)
+         'nimlt   ', & ! 29 melting (number)
+         'nisub   ', & ! 30 change in ice number from sublimation (number)
+         'nislf   ', & ! 31 change in ice number from self-collection (number)
+         'qcrhomi ', & ! 32 homogeneous freezing (mass) (qcrfrz_hom)
+         'ncrhomi ', & ! 33 homogeneous freezing (number)
+         'ncrfrz  ', & ! 34 number freezing of cloud droplets (qinuc + qchetc + qcheti) and rain (qrhti+qrhetc) !BG
+         'nchetc  ', & ! 35 cntact freezing droplets
+         'nrhetc  ', & ! 36 contact freezing rain
+         'nrshdr  ', & ! 37 source for rain number from collision of rain/ice above freezing and shedding
+         'ncshdc  ', & ! 38 source for rain number due to cloud water/ice collision above freezing  and shedding (combined with NRSHD in the paper)
+         'rhorim_c', & ! 39 density of rime (from cloud) rhorime_c
+         'ncnuc   ', & ! 40 number of cloud droplets activated from CCN
+         'rhorim_r'  /)! 41 density of rime (from rain)
  !only if you have multiple ice categories (i.e. nCat>1)
  !nicol ! change of N due to ice-ice collision between categories
  !qicol ! change of q due to ice-ice collision between categories
 
-   ! Provide a longnames array for compatibility with other modules
-   character(len=8), dimension(nmicro_process_rates), parameter, public :: &
-        micro_process_rate_longnames = micro_process_rate_names
+      ! Provide descriptive longnames for compatibility with other modules
+         character(len=80), dimension(nmicro_process_rates), parameter, public :: &
+            micro_process_rate_longnames = [character(len=80) :: &
+          'rain condensation', &
+          'cloud accretion by rain', &
+          'cloud autoconversion to rain', &
+          'cloud condensation', &
+          'activation of cloud droplets from CCN (mass)', &
+          'rain evaporation', &
+          'cloud evaporation', &
+          'collection of cloud water by ice (mass)', &
+          'wet growth rate', &
+          'vapor deposition on ice (mass)', &
+          'collection of rain mass by ice', &
+          'deposition/condensation freezing nucleation (mass)', &
+          'sublimation of ice (mass)', &
+          'melting of ice (mass)', &
+          'freezing of cloud droplets and rain (mass)', &
+          'cirrus in-situ freezing, qinuc2+qinuc3 (mass)', &
+          'immersion freezing of cloud droplets (mass)', &
+          'contact freezing of rain (mass)', &
+          'immersion freezing of rain (mass)', &
+          'rain mass source from shedding', &
+          'rime-splintering of cloud water (mass)', &
+          'rime-splintering of rain (mass)', &
+          'deposition freezing (number)', &
+          'cirrus deposition freezing of dust nuclei (number)', &
+          'homogeneous freezing of sulfate solution droplets (number)', &
+          'immersion freezing droplets (number)', &
+          'immersion freezing rain (number)', &
+          'Hallet-Mossop multiplication (number)', &
+          'melting of ice (number)', &
+          'change in ice number from sublimation', &
+          'change in ice number from self-collection', &
+          'homogeneous freezing (mass)', &
+          'homogeneous freezing (number)', &
+          'total freezing of cloud droplets and rain (number)', &
+          'contact freezing droplets (number)', &
+          'contact freezing rain (number)', &
+          'rain number source from shedding', &
+          'rain number source from cloud-ice shedding', &
+          'rime density from cloud-water collection', &
+         'number of cloud droplets activated from CCN', &
+         'rime density from rain collection' ]
  end module micro_params

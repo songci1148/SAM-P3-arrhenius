@@ -74,12 +74,12 @@ CONTAINS
 
  ntr =0
  ntr = ntr+1
- tracerlongname(ntr) = 'Mixed-phase ice nucleation time tracer (set to 1 where mixed-phase ice nucleation occurs, elsewhere decays w/tau=2 hours)'
- ntr = ntr+1
- tracerlongname(ntr) = 'In-situ ice nucleation time tracer (set to 1 where in-situ ice nucleation occurs, elsewhere decays w/tau=2 hours)'
- ntr = ntr+1
- tracerlongname(ntr) = 'Security ice nucleation time tracer (set to 1 where security ice nucleation occurs, elsewhere decays w/tau=2 hours)'
- ntr = ntr+1
+!  tracerlongname(ntr) = 'Mixed-phase ice nucleation time tracer (set to 1 where mixed-phase ice nucleation occurs, elsewhere decays w/tau=2 hours)'
+!  ntr = ntr+1
+!  tracerlongname(ntr) = 'In-situ ice nucleation time tracer (set to 1 where in-situ ice nucleation occurs, elsewhere decays w/tau=2 hours)'
+!  ntr = ntr+1
+!  tracerlongname(ntr) = 'Security ice nucleation time tracer (set to 1 where security ice nucleation occurs, elsewhere decays w/tau=2 hours)'
+!  ntr = ntr+1
  !tracerlongname(ntr) = 'Total ice nucleation time tracer (set to 1 where all ice nucleation occurs, elsewhere decays w/tau=2 hours)'
  !ntr = ntr+1
  tracerlongname(ntr) = 'Buoyant cloudy updraft (BCU) tracer (set to 1 in BCU, elsewhere decays w/tau=2 hours)'
@@ -111,66 +111,66 @@ CONTAINS
     end do
 
     select case (ntr)
+    ! case (1)
+    !   ! Tracer 1: Mixphase freezing tracer (==1 if freezing in mix phase, decays as 1/(2hours) elsewhere)
+
+    !   fac_decay = 1. - dtn/7200.
+
+    !   do k = 1,nzm
+    !     ! apply decay everywhere (relax to zero with a decay timescale of one day)
+    !     tracer(:,:,k,ntr) = fac_decay*tracer(:,:,k,ntr)
+    !     do j = 1,ny
+    !       do i = 1,nx
+    !         if (( micro_proc_rates(i,j,k,1) + micro_proc_rates(i,j,k,4) + micro_proc_rates(i,j,k,5)  ) .gt.1.e-8)  then !mix phase frz, no secondary ice
+    !          !sort of deposition freezing + immersion freezing of cloud droplets and rain
+    !           tracer(i,j,k,ntr) = 1.
+    !         end if
+    !       end do
+    !     end do
+    !   end do
+
+    !  case (2)
+    ! ! Tracer 2: In situ nucleation tracer
+
+    !   fac_decay = 1. - dtn/7200.
+
+    !   do k = 1,nzm
+    !     ! apply decay everywhere (relax to zero with a decay timescale of one day)
+    !     tracer(:,:,k,ntr) = fac_decay*tracer(:,:,k,ntr)
+
+    !     ! overwrite with a value of one where active
+    !     do j = 1,ny
+    !       do i = 1,nx
+    !         !Mohler freezign (if enabled) + Liu&Penner freezing
+    !         if (( micro_proc_rates(i,j,k,2) + micro_proc_rates(i,j,k,3)) .gt.1.e-8)  then
+    !           tracer(i,j,k,ntr) = 1.
+    !         end if
+    !       end do
+    !     end do
+    !   end do
+
+    ! case (3)
+    !   ! Tracer 3: Security statement nucleation tracer
+
+    !   fac_decay = 1. - dtn/7200.
+
+    !   do k = 1,nzm
+    !     ! apply decay everywhere (relax to zero with a decay timescale of one day)
+    !     tracer(:,:,k,ntr) = fac_decay*tracer(:,:,k,ntr)
+
+    !     ! overwrite with a value of one where active
+    !     do j = 1,ny
+    !       do i = 1,nx
+    !         if ( (micro_proc_rates(i,j,k,10)) .gt.1.e-8)  then
+    !         !security freezing: if droplets present at T=-37, freeze them
+    !           tracer(i,j,k,ntr) = 1.
+    !         end if
+    !       end do
+    !     end do
+    !   end do
+
+
     case (1)
-      ! Tracer 1: Mixphase freezing tracer (==1 if freezing in mix phase, decays as 1/(2hours) elsewhere)
-
-      fac_decay = 1. - dtn/7200.
-
-      do k = 1,nzm
-        ! apply decay everywhere (relax to zero with a decay timescale of one day)
-        tracer(:,:,k,ntr) = fac_decay*tracer(:,:,k,ntr)
-        do j = 1,ny
-          do i = 1,nx
-            if (( micro_proc_rates(i,j,k,1) + micro_proc_rates(i,j,k,4) + micro_proc_rates(i,j,k,5)  ) .gt.1.e-8)  then !mix phase frz, no secondary ice
-             !sort of deposition freezing + immersion freezing of cloud droplets and rain
-              tracer(i,j,k,ntr) = 1.
-            end if
-          end do
-        end do
-      end do
-
-     case (2)
-    ! Tracer 2: In situ nucleation tracer
-
-      fac_decay = 1. - dtn/7200.
-
-      do k = 1,nzm
-        ! apply decay everywhere (relax to zero with a decay timescale of one day)
-        tracer(:,:,k,ntr) = fac_decay*tracer(:,:,k,ntr)
-
-        ! overwrite with a value of one where active
-        do j = 1,ny
-          do i = 1,nx
-            !Mohler freezign (if enabled) + Liu&Penner freezing
-            if (( micro_proc_rates(i,j,k,2) + micro_proc_rates(i,j,k,3)) .gt.1.e-8)  then
-              tracer(i,j,k,ntr) = 1.
-            end if
-          end do
-        end do
-      end do
-
-    case (3)
-      ! Tracer 3: Security statement nucleation tracer
-
-      fac_decay = 1. - dtn/7200.
-
-      do k = 1,nzm
-        ! apply decay everywhere (relax to zero with a decay timescale of one day)
-        tracer(:,:,k,ntr) = fac_decay*tracer(:,:,k,ntr)
-
-        ! overwrite with a value of one where active
-        do j = 1,ny
-          do i = 1,nx
-            if ( (micro_proc_rates(i,j,k,10)) .gt.1.e-8)  then
-            !security freezing: if droplets present at T=-37, freeze them
-              tracer(i,j,k,ntr) = 1.
-            end if
-          end do
-        end do
-      end do
-
-
-    case (4)
       ! Tracer 5: Active tracer (==1 for w>1, qc+qi>1e-5 kg/kg and positively buoyant; decays as 1/(2 hours) elsewhere)
       !   Similar to Romps (2010, JAS, 10.1175/2010JAS3371.1), though his tracer was
       !   set to zero elsewhere and did not account for positive buoyancy.

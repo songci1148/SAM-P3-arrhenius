@@ -158,6 +158,9 @@ real :: tmpw_3d(nx,ny,nzm) !BG added as used in 2 routines
 real, allocatable, dimension(:,:,:), SAVE :: tmtend3d
 real, allocatable, dimension(:,:,:,:), SAVE :: qiased3d, niased3d !CS added; by ice category
 real, allocatable, dimension(:,:,:), SAVE :: qisub3d, nisub3d !CS added
+! loop and temporary vars used when computing mass-weighted reffi
+integer :: ix, kz
+real :: sum_q, sum_r !CS added; sum of ice mass and number mixing ratios for all ice categories
 real, allocatable, dimension(:,:,:,:), SAVE :: vifall3d ! mass-weighted ice fall speed (m/s), by category
 real, allocatable, dimension(:,:,:,:), SAVE :: vinfall3d ! number-weighted ice fall speed (m/s), by category !CS
 !for homog heat real, allocatable, dimension(:,:,:), SAVE :: counterheat
@@ -235,6 +238,7 @@ subroutine micro_setparm()
       NumCirrusINP,&  !number of "dust"/ice nucleating particles for cirrus nucleation
       ramp_min,&      !minimum of the INP ramp !BG
       NumCirrusSulf,& !number of sulfate aerosol available for homogeneous freezing in cirrus
+      const_sedimentation, & !CS sensitivity test: if true, use constant sedimentation speed for ice and snow (0.4 m/s for snow, 0.32 m/s for ice)
       do_default_icnc_limit  !limit of ICNC as in the out of the box P3 scheme (i.e. 500/L)
       !BG stop---------------
 
@@ -738,6 +742,9 @@ subroutine micro_proc()
    real, dimension(nx, nzm, nCat) :: tmpqit, tmpqir, tmpnit, tmpbir, &
         diag_effi, diag_vmi, diag_vni, diag_di, diag_rhopo !bloss (nCat>1): Each ice category has different properties; diag_vni added !CS
 
+    real, dimension(nx,nzm) :: qi_sum
+    real, parameter :: qsmall_local = 1.e-14
+
    real :: tmp_micro_proc_rates(nx,nzm,nmicro_proc) !!!BG what is passed from p3 main
 
    real :: diag_2d(nx,n_diag_2d), diag_3d(nx,nzm,n_diag_3d)
@@ -745,6 +752,7 @@ subroutine micro_proc()
    real ::  tmptabs_3d(nx,ny,nzm) !,tmpw_3d(nx,ny,nzm) BG
 
    real :: pcprt_liq(nx), pcprt_sol(nx)
+   !integer :: i, j, k, its, ite, kts, kte,itstep,m, n, ii !CS
    integer :: i, j, k, its, ite, kts, kte,itstep,m, n, ii
 
    ! extra inputs for p3_main in WRFV4
@@ -922,7 +930,7 @@ end if
               mtend=tmp_mtend, stend=tmp_stend, micro_proc_rates=tmp_micro_proc_rates, &
               do_accumulate_micro_proc_rates=do_accumulate_micro_proc_rates,wtke=tmpwtke) !BG added
 
-
+    ! print *, 'MICRO_DBG: After call P3: max(diag_effi) = ', MAXVAL(diag_effi(:,:,:)), 'min(diag_effi) = ', MINVAL(diag_effi(:,:,:))
     ! update microphysical quantities in this grid column
 !bloss/duplicates micro_field(:,:,:,iqcl)
 !bloss     cloudliq(1:nx,j,1:nzm) = tmpqc(1:nx,1:nzm)
@@ -951,9 +959,35 @@ end if
        ReffIce_P3(1:nx,j,1:nzm,ii) = diag_effi(1:nx,1:nzm,ii)*1.e6 !from meter to micor meter
      end do
 
+    ! print *, 'here before: max(reffi) = ', MAXVAL(reffi(:,:,:)), 'min(reffi) = ', MINVAL(reffi(:,:,:))
      CloudLiquidMassMixingRatio(1:nx, j, 1:nzm) = tmpqc(1:nx,1:nzm)
      reffc(1:nx,j,1:nzm) = diag_effc(1:nx,1:nzm)*1.e6 !from meter to micro meter
-
+     ! Assign effective radius for radiation.
+     ! If only one ice category is used, directly use that category's
+     ! per-category diagnostic `diag_effi(:,:,1)` (meters -> microns).
+     ! For multiple categories, fall back to the combined P3 diagnostic
+     ! exposed in `diag_3d(:,:,1)` (computed inside P3).
+      if (nCat .eq. 1) then ! CS
+        ! single ice category: use category diagnostic directly
+        reffi(1:nx,j,1:nzm) = diag_effi(1:nx,1:nzm,1) * 1.e6
+      else if (nCat .gt. 1) then
+        ! multiple categories: compute mass-weighted effective radius from per-category ReffIce_P3
+        do ix = 1, nx
+          do kz = 1, nzm
+            sum_q = 0.0
+            sum_r = 0.0
+            do ii = 1, nCat
+              sum_q = sum_q + tmpqit(ix,kz,ii)
+              sum_r = sum_r + ReffIce_P3(ix,j,kz,ii) * tmpqit(ix,kz,ii)
+            end do
+            if (sum_q > qsmall_local) then
+              reffi(ix,j,kz) = sum_r / sum_q
+            else
+              reffi(ix,j,kz) = diag_effi(ix,kz,1) * 1.e6
+            end if
+          end do
+        end do
+      end if ! CS end
      micro_proc_rates(1:nx,j,1:nzm,1:nmicro_proc) = tmp_micro_proc_rates(1:nx,1:nzm,1:nmicro_proc) !BG we are in a j loop!
 
     ! 3D sedimentation tendencies for each ice category
@@ -1127,6 +1161,17 @@ end if
    end do
 
    if (docloud)  call micro_diagnose()   ! leave this line here
+
+! CS DEBUG
+! if (allocated(reffi)) then
+!     print *, 'SHAPE(reffi) = ', SHAPE(reffi)
+!     if (size(reffi) > 0) then
+!         print *, 'MIN(reffi) = ', MINVAL(reffi)
+!         print *, 'MAX(reffi) = ', MAXVAL(reffi)
+!     endif
+! else
+!     print *, 'reffi is not allocated!'
+! endif ! CS DEBUG good
 
 end subroutine micro_proc
 
@@ -1628,142 +1673,143 @@ end if
          save3Dbin,dompi,rank,nsubdomains)
   end do
 
-  ! CS 3D mass-weighted ice fall speed (nCat-aware output)
-  if (nCat.eq.1) then
-    nfields1=nfields1+1
-    do k=1,nzm
-      do j=1,ny
-        do i=1,nx
-          tmp(i,j,k)=vifall3d(i,j,k,1)
-        end do
-      end do
-    end do
-    name='VIFALLA'
-    long_name='Mass-weighted ice fall speed, category A'
-    units='m/s'
-    call compress3D(tmp,nx,ny,nzm,name,long_name,units, &
-         save3Dbin,dompi,rank,nsubdomains)
-  else
-    do ii = 1, nCat
-      nfields1=nfields1+1
-      do k=1,nzm
-        do j=1,ny
-          do i=1,nx
-            tmp(i,j,k)=vifall3d(i,j,k,ii)
-          end do
-        end do
-      end do
-      write(name, '(a, a)') 'VIFALL', CHAR(64+ii)
-      write(long_name, '(a, a)') 'Mass-weighted ice fall speed of P3 Ice Category ', CHAR(64+ii)
-      units='m/s'
-      call compress3D(tmp,nx,ny,nzm,name,long_name,units, &
-           save3Dbin,dompi,rank,nsubdomains)
-    end do
-  end if
+  ! ! CS 3D mass-weighted ice fall speed (nCat-aware output)
+  ! if (nCat.eq.1) then
+  !   nfields1=nfields1+1
+  !   do k=1,nzm
+  !     do j=1,ny
+  !       do i=1,nx
+  !         tmp(i,j,k)=vifall3d(i,j,k,1)
+  !       end do
+  !     end do
+  !   end do
+  !   name='VIFALLA'
+  !   long_name='Mass-weighted ice fall speed, category A'
+  !   units='m/s'
+  !   call compress3D(tmp,nx,ny,nzm,name,long_name,units, &
+  !        save3Dbin,dompi,rank,nsubdomains)
+  ! else
+  !   do ii = 1, nCat
+  !     nfields1=nfields1+1
+  !     do k=1,nzm
+  !       do j=1,ny
+  !         do i=1,nx
+  !           tmp(i,j,k)=vifall3d(i,j,k,ii)
+  !         end do
+  !       end do
+  !     end do
+  !     write(name, '(a, a)') 'VIFALL', CHAR(64+ii)
+  !     write(long_name, '(a, a)') 'Mass-weighted ice fall speed of P3 Ice Category ', CHAR(64+ii)
+  !     units='m/s'
+  !     call compress3D(tmp,nx,ny,nzm,name,long_name,units, &
+  !          save3Dbin,dompi,rank,nsubdomains)
+  !   end do
+  ! end if
 
-  ! 3D number-weighted ice fall speed (nCat-aware output) !CS
-  if (nCat.eq.1) then
-    nfields1=nfields1+1
-    do k=1,nzm
-      do j=1,ny
-        do i=1,nx
-          tmp(i,j,k)=vinfall3d(i,j,k,1)
-        end do
-      end do
-    end do
-    name='VNFALLA'
-    long_name='Number-weighted ice fall speed, category A'
-    units='m/s'
-    call compress3D(tmp,nx,ny,nzm,name,long_name,units, &
-         save3Dbin,dompi,rank,nsubdomains)
-  else
-    do ii = 1, nCat
-      nfields1=nfields1+1
-      do k=1,nzm
-        do j=1,ny
-          do i=1,nx
-            tmp(i,j,k)=vinfall3d(i,j,k,ii)
-          end do
-        end do
-      end do
-      write(name, '(a, a)') 'VNFALL', CHAR(64+ii)
-      write(long_name, '(a, a)') 'Number-weighted ice fall speed of P3 Ice Category ', CHAR(64+ii)
-      units='m/s'
-      call compress3D(tmp,nx,ny,nzm,name,long_name,units, &
-           save3Dbin,dompi,rank,nsubdomains)
-    end do
-  end if
+  ! ! 3D number-weighted ice fall speed (nCat-aware output) !CS
+  ! if (nCat.eq.1) then
+  !   nfields1=nfields1+1
+  !   do k=1,nzm
+  !     do j=1,ny
+  !       do i=1,nx
+  !         tmp(i,j,k)=vinfall3d(i,j,k,1)
+  !       end do
+  !     end do
+  !   end do
+  !   name='VNFALLA'
+  !   long_name='Number-weighted ice fall speed, category A'
+  !   units='m/s'
+  !   call compress3D(tmp,nx,ny,nzm,name,long_name,units, &
+  !        save3Dbin,dompi,rank,nsubdomains)
+  ! else
+  !   do ii = 1, nCat
+  !     nfields1=nfields1+1
+  !     do k=1,nzm
+  !       do j=1,ny
+  !         do i=1,nx
+  !           tmp(i,j,k)=vinfall3d(i,j,k,ii)
+  !         end do
+  !       end do
+  !     end do
+  !     write(name, '(a, a)') 'VNFALL', CHAR(64+ii)
+  !     write(long_name, '(a, a)') 'Number-weighted ice fall speed of P3 Ice Category ', CHAR(64+ii)
+  !     units='m/s'
+  !     call compress3D(tmp,nx,ny,nzm,name,long_name,units, &
+  !          save3Dbin,dompi,rank,nsubdomains)
+  !   end do
+  ! end if
 
-  ! 3D sedimentation tendency of ice mass/number (nCat-aware)
-  do ii = 1,nCat
-    nfields1=nfields1+1
-    do k=1,nzm
-      do j=1,ny
-        do i=1,nx
-          tmp(i,j,k)=qiased3d(i,j,k,ii)*86400.*1.e3 ! kg/kg/s -> g/kg/day
-        end do
-      end do
-    end do
-    write(name, '(a, a)') 'QIASED', CHAR(64+ii)
-    write(long_name, '(a, a)') 'Sedimentation tendency of ice mass, category ', CHAR(64+ii)
-    units='g/kg/d'
-    call compress3D(tmp,nx,ny,nzm,name,long_name,units, &
-         save3Dbin,dompi,rank,nsubdomains)
+  ! ! 3D sedimentation tendency of ice mass/number (nCat-aware)
+  ! do ii = 1,nCat
+  !   nfields1=nfields1+1
+  !   do k=1,nzm
+  !     do j=1,ny
+  !       do i=1,nx
+  !         tmp(i,j,k)=qiased3d(i,j,k,ii)*86400.*1.e3 ! kg/kg/s -> g/kg/day
+  !       end do
+  !     end do
+  !   end do
+  !   write(name, '(a, a)') 'QIASED', CHAR(64+ii)
+  !   write(long_name, '(a, a)') 'Sedimentation tendency of ice mass, category ', CHAR(64+ii)
+  !   units='g/kg/d'
+  !   call compress3D(tmp,nx,ny,nzm,name,long_name,units, &
+  !        save3Dbin,dompi,rank,nsubdomains)
 
-    nfields1=nfields1+1
-    do k=1,nzm
-      do j=1,ny
-        do i=1,nx
-          tmp(i,j,k)=niased3d(i,j,k,ii)*rho(k)*86400.*1.e-6 ! #/kg/s -> #/mg/day
-        end do
-      end do
-    end do
-    write(name, '(a, a)') 'NIASED', CHAR(64+ii)
-    write(long_name, '(a, a)') 'Sedimentation tendency of ice number, category ', CHAR(64+ii)
-    units='#/mg/d'
-    call compress3D(tmp,nx,ny,nzm,name,long_name,units, &
-         save3Dbin,dompi,rank,nsubdomains)
-  end do
+  !   nfields1=nfields1+1
+  !   do k=1,nzm
+  !     do j=1,ny
+  !       do i=1,nx
+  !         tmp(i,j,k)=niased3d(i,j,k,ii)*rho(k)*86400.*1.e-6 ! #/kg/s -> #/mg/day
+  !       end do
+  !     end do
+  !   end do
+  !   write(name, '(a, a)') 'NIASED', CHAR(64+ii)
+  !   write(long_name, '(a, a)') 'Sedimentation tendency of ice number, category ', CHAR(64+ii)
+  !   units='#/mg/d'
+  !   call compress3D(tmp,nx,ny,nzm,name,long_name,units, &
+  !        save3Dbin,dompi,rank,nsubdomains)
+  ! end do
 
-  ! 3D microphysical sublimation tendency of ice mass
-  nfields1=nfields1+1
-  do k=1,nzm
-    do j=1,ny
-      do i=1,nx
-        tmp(i,j,k)=qisub3d(i,j,k)*86400.*1.e3 ! kg/kg/s -> g/kg/day
-      end do
-    end do
-  end do
-  if (nCat.eq.1) then
-    name='QIASUBA'
-    long_name='Microphysical tendency of ice mass from sublimation, category A'
-  else
-    name='QIASUBT'
-    long_name='Microphysical tendency of total ice mass from sublimation'
-  end if
-  units='g/kg/d'
-  call compress3D(tmp,nx,ny,nzm,name,long_name,units, &
-       save3Dbin,dompi,rank,nsubdomains)
+  ! ! 3D microphysical sublimation tendency of ice mass
+  ! nfields1=nfields1+1
+  ! do k=1,nzm
+  !   do j=1,ny
+  !     do i=1,nx
+  !       tmp(i,j,k)=qisub3d(i,j,k)*86400.*1.e3 ! kg/kg/s -> g/kg/day
+  !     end do
+  !   end do
+  ! end do
+  ! if (nCat.eq.1) then
+  !   name='QIASUBA'
+  !   long_name='Microphysical tendency of ice mass from sublimation, category A'
+  ! else
+  !   name='QIASUBT'
+  !   long_name='Microphysical tendency of total ice mass from sublimation'
+  ! end if
+  ! units='g/kg/d'
+  ! call compress3D(tmp,nx,ny,nzm,name,long_name,units, &
+  !      save3Dbin,dompi,rank,nsubdomains)
 
-  ! 3D microphysical sublimation tendency of ice number
-  nfields1=nfields1+1
-  do k=1,nzm
-    do j=1,ny
-      do i=1,nx
-        tmp(i,j,k)=nisub3d(i,j,k)*rho(k)*86400.*1.e-6 ! #/kg/s -> #/mg/day
-      end do
-    end do
-  end do
-  if (nCat.eq.1) then
-    name='NIASUBA'
-    long_name='Microphysical tendency of ice number from sublimation, category A'
-  else
-    name='NIASUBT'
-    long_name='Microphysical tendency of total ice number from sublimation'
-  end if
-  units='#/mg/d'
-  call compress3D(tmp,nx,ny,nzm,name,long_name,units, &
-       save3Dbin,dompi,rank,nsubdomains)
+  ! ! 3D microphysical sublimation tendency of ice number
+  ! nfields1=nfields1+1
+  ! do k=1,nzm
+  !   do j=1,ny
+  !     do i=1,nx
+  !       tmp(i,j,k)=nisub3d(i,j,k)*rho(k)*86400.*1.e-6 ! #/kg/s -> #/mg/day
+  !     end do
+  !   end do
+  ! end do
+  ! if (nCat.eq.1) then
+  !   name='NIASUBA'
+  !   long_name='Microphysical tendency of ice number from sublimation, category A'
+  ! else
+  !   name='NIASUBT'
+  !   long_name='Microphysical tendency of total ice number from sublimation'
+  ! end if
+  ! units='#/mg/d'
+  ! call compress3D(tmp,nx,ny,nzm,name,long_name,units, &
+  !      save3Dbin,dompi,rank,nsubdomains) !CS not save during debugging
+
   ! CS end of nCat loop for ice sedimentation and sublimation tendencies
 !BG 
 ! TO DO: make it work with multiple ice categories!!!

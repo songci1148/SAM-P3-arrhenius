@@ -5,11 +5,11 @@
  &MICRO_P3
  nCat = 1                               !How many independent ice modes would you like to have (default = 1; climatologically not that different for radiation if more)
  frzmodes = .false.                     !Do you want that each source process has a separate ice mode? [nice for detailed micro studies]
- log_predictNc = .false.                 !note: if on grid coarser than e.g. 1 km, maybe just prescribe it with Nc0!
+ log_predictNc = .true.                 !note: if on grid coarser than e.g. 1 km, maybe just prescribe it with Nc0!
  aerosol_mode1_number = 120.e6          !see in code
  do_output_micro_process_rates = .true. !see in code what gets out if this is set to true
  Nc0 = 100.                             !note: prescribed CDNC, used if log_predictNC is set to false
- MaxTotalIceNumber = 10.e6              !note: much more than in the default scheme; and yes we need that so!
+ MaxTotalIceNumber = 400.e6              !note: much more than in the default scheme; and yes we need that so!
  NumCirrusSulf = 20.                    !number of sulfate aerosol per unit of cubic centimeter
  NumCirrusINP = 20.e-3                  !number of hardcoded cirrus INPs (or its maximum value if ramp_min is <1)
  ramp_min = 0.1                         !INP linear ramp minimum value relative to NumCirrusINP (so for 0.1: 0.1*NumCirrusINP)
@@ -39,17 +39,17 @@ nelapsemin = 700,                       !length of the simulation in minutes;ada
  nrestart = 0,       !1 if you start from a restart file
  nrestart_skip=5,    !write restart file every n+1th time a stat file computed
 
- caseid ='isocld_P3_305SST_FAT_case32',
+ caseid ='isocld_P3_303SST_lowcld',
 
  CEM = .true.,
  OCEAN = .true.,
 
  ocean_type = 0, ! ocean_type=1 is sinusoidal SST in x direction
- tabs_s = 305,  ! when ocean_type is 1 or 2, this is the mean SST
+ tabs_s = 303.15,  ! when ocean_type is 1 or 2, this is the mean SST
 
  perturb_type   = 32, ! isolated cloud case
- zbase = 10500.0, ! base of the cloud in m 8500, 9500, 10500 for SST 295, 300, 305K respectively
- ztop = 13500.0, ! top of the cloud in m + 3km from base
+ zbase = 8500.0, ! base of the cloud in m 8500, 9500, 10500 for SST 295, 300, 305K respectively
+ ztop = 11500.0, ! top of the cloud in m + 3km from base
 
  dosgs          = .true.,
  dodamping      = .true.,

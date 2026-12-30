@@ -35,12 +35,12 @@ if(compute_reffc.and.(dolongwave.or.doshortwave).and.rad3Dout) nfields=nfields+1
 if(compute_reffi.and.(dolongwave.or.doshortwave).and.rad3Dout) nfields=nfields+1
 if (acre3d) nfields=nfields+2 !BG acreLW + acreSW
 if (csky3d) nfields=nfields+1 !BG clear sky field
-if (trac3d) nfields=nfields+4 !tracer 1 5 !BG tracer 1,2,3
+if (trac3d) nfields=nfields+ntracers !CS count enabled tracer 3D outputs dynamically
 if (write_w2_sgs) nfields=nfields+1 !BG
 nfields1=0
 
 !!!BG
-nfields = nfields-1 - 2
+nfields = nfields-1 - 2 -6 !CS
 !!!!REMOVE
 
 if(masterproc.or.output_sep) then

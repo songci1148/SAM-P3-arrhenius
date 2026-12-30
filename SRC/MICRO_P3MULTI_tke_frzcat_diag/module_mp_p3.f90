@@ -887,12 +887,12 @@ END subroutine p3_init
    real, dimension(ims:ime, kms:kme) ::nc,ssat
 
    ! note: hard-wired for two ice categories
-   real, dimension(ims:ime, kms:kme, 2) :: qitot,qirim,nitot,birim,diag_di,diag_vmi,       &
+   real, dimension(ims:ime, kms:kme, n_iceCat) :: qitot,qirim,nitot,birim,diag_di,diag_vmi,       &
                                           diag_rhopo,diag_effi
 
    real, dimension(its:ite) :: pcprt_liq,pcprt_sol
-   real                     :: dum1,dum2
-   integer                  :: i,k,j
+   real                     :: dum1,dum2, dum_sum, qitot_sum
+   integer                  :: i,k,j, iice
    integer, parameter       :: n_diag_3d = 1         ! number of user-defined diagnostic fields
    integer, parameter       :: n_diag_2d = 1         ! number of user-defined diagnostic fields
 
@@ -1010,19 +1010,17 @@ END subroutine p3_init
 !            end if
 
             ! for the combined effective radius, we need to approriately weight by mass and projected area
-            if (qitot(i,k,1).ge.qsmall) then
-               dum1=qitot(i,k,1)/diag_effi(i,k,1)
-            else
-               dum1=0.
-            end if
-            if (qitot(i,k,2).ge.qsmall) then
-               dum2=qitot(i,k,2)/diag_effi(i,k,2)
-            else
-               dum2=0.
-            end if
+            dum_sum = 0.
+            qitot_sum = 0.
+            do iice = 1, n_iceCat
+               if (qitot(i,k,iice).ge.qsmall) then
+                  dum_sum = dum_sum + qitot(i,k,iice)/diag_effi(i,k,iice)
+                  qitot_sum = qitot_sum + qitot(i,k,iice)
+               end if
+            end do
             diag_effi_3d(i,k,j)=25.e-6  ! set to default 25 microns
-            if (qitot(i,k,1).ge.qsmall.or.qitot(i,k,2).ge.qsmall) then
-               diag_effi_3d(i,k,j)=(qitot(i,k,1)+qitot(i,k,2))/(dum1+dum2)
+            if (qitot_sum.ge.qsmall) then
+               diag_effi_3d(i,k,j)=qitot_sum / dum_sum
             end if
 
             end do
@@ -1614,7 +1612,7 @@ END subroutine p3_init
 
  SUBROUTINE p3_main(qc,nc,qr,nr,th_old,th,qv_old,qv,dt,qitot,qirim,nitot,birim,ssat,uzpl, &
                     pres,dzq,it,prt_liq,prt_sol,its,ite,kts,kte,nCat,diag_ze,diag_effc,   &
-                    diag_effi,diag_vmi,diag_vni,diag_di,diag_rhoi,n_diag_2d,diag_2d,n_diag_3d,     &
+                    diag_effi,diag_vmi,diag_vni,diag_di,diag_rhoi,n_diag_2d,diag_2d,n_diag_3d, & !CS added diag_vni
                     diag_3d,log_predictNc,typeDiags_ON,model,clbfact_dep,clbfact_sub,     &
                     debug_on,scpf_on,scpf_pfrac,scpf_resfact,SCF_out,prt_drzl,prt_rain,   &
                     prt_crys,prt_snow,prt_grpl,prt_pell,prt_hail,prt_sndp,qi_type,        &
@@ -1670,7 +1668,7 @@ END subroutine p3_init
  real, intent(out),   dimension(its:ite,kts:kte)      :: diag_effc  ! effective radius, cloud          m
  real, intent(out),   dimension(its:ite,kts:kte,nCat) :: diag_effi  ! effective radius, ice            m
  real, intent(out),   dimension(its:ite,kts:kte,nCat) :: diag_vmi   ! mass-weighted fall speed of ice  m s-1
- real, intent(out),   dimension(its:ite,kts:kte,nCat), optional :: diag_vni   ! number-weighted fall speed of ice  m s-1
+ real, intent(out),   dimension(its:ite,kts:kte,nCat) :: diag_vni   ! number-weighted fall speed of ice m s-1  !CS
  real, intent(out),   dimension(its:ite,kts:kte,nCat) :: diag_di    ! mean diameter of ice             m
  real, intent(out),   dimension(its:ite,kts:kte,nCat) :: diag_rhoi  ! bulk density of ice              kg m-1
 
@@ -1706,8 +1704,6 @@ END subroutine p3_init
  real, intent(inout), dimension(its:ite,kts:kte, nmicro_proc) :: micro_proc_rates !BG
  logical, intent(in)  :: do_accumulate_micro_proc_rates
  !SAM additions end
-
-   
 
  real, intent(out), dimension(its:ite), optional      :: prt_drzl      ! precip rate, drizzle          m s-1
  real, intent(out), dimension(its:ite), optional      :: prt_rain      ! precip rate, rain             m s-1
@@ -2061,7 +2057,6 @@ real :: ci
 !diag_effr = 25.e-6 ! default value
  diag_effi = 25.e-6 ! default value
  diag_vmi  = 0.
- if (present(diag_vni)) diag_vni = 0.
  diag_di   = 0.
  diag_rhoi = 0.
  diag_2d   = 0.
@@ -2415,7 +2410,7 @@ real :: ci
                    Eii_fact(iice) = 0.
                 endif
              else
-                Eii_fact(iice) = 1.
+                  Eii_fact(iice) = 1.
              endif
 
           endif qitot_notsmall_1 ! qitot > qsmall
@@ -3970,73 +3965,109 @@ ncrfrz = ninuc+nchetc+ncheti+nrhetc+nrheti  !+ ninuc2+ninuc3 !BG sum of all free
     idx = 0
     !ABS making some changes here to include some warm cloud process rates
     idx = idx + 1
-    ! warm cloud processes -> not in output, currently
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + qrcon ! rain condensation [kg/kg/s]
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + qrcon ! 1 rain condensation [kg/kg/s]
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + qcacc ! cloud droplet accretion by rain [kg/kg/s] ABS added
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + qcacc ! 2 cloud droplet accretion by rain [kg/kg/s]
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + qcaut ! cloud droplet autoconversion to rain [kg/kg/s] ABS added
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + qcaut ! 3 cloud droplet autoconversion to rain [kg/kg/s]
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + qccon ! cloud droplet condensation [kg/kg/s] ABS added
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + qccon ! 4 cloud droplet condensation [kg/kg/s]
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + qcnuc ! activation of cloud droplets from CCN [kg/kg/s] ABS added
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + qcnuc ! 5 activation of cloud droplets from CCN [kg/kg/s]
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + qrevp ! rain evaporation [kg/kg/s] ABS added
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + qrevp ! 6 rain evaporation [kg/kg/s]
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + qcevp ! cloud droplet  evaporation [kg/kg/s] ABS added
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + qcevp ! 7 cloud droplet evaporation [kg/kg/s]
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qccol(:)) ! collection of cloud water by ice [kg/kg/s]
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qccol(:)) ! 8 collection of cloud water by ice [kg/kg/s]
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qwgrth(:)) ! wet growth rate [kg/kg/s]
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qwgrth(:)) ! 9 wet growth rate [kg/kg/s]
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qidep(:)) ! vapor deposition on ice [kg/kg/s]
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qidep(:)) ! 10 vapor deposition on ice [kg/kg/s]
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qrcol(:)) ! collection of rain mass by  ice [kg/kg/s]
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qrcol(:)) ! 11 collection of rain mass by ice [kg/kg/s]
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qinuc(:)) ! deposition/condensation freezing nuc [kg/kg/s] ABS added but not sure what it is
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qinuc(:)) ! 12 deposition/condensation freezing nuc [kg/kg/s]
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qisub(:)) ! sublimation of ice [kg/kg/s]
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qisub(:)) ! 13 sublimation of ice [kg/kg/s]
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qimlt(:)) ! melting of ice [kg/kg/s]
-    idx = idx + 1 !n15 = mixed-phase frz
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qcrfrz(:)) ! freezing of cloud droplets (qinuc + qchetc + qcheti) and rain (qrhti+qrhetc) !BG
-   idx = idx + 1 ! n16 = qinuc2
-   micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qinuc2(:)) ! Mohler deposition freezing (mass)
-   idx = idx + 1 ! n17 = qinuc3
-   micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qinuc3(:)) ! LP deposition/freezing (mass)
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qimlt(:)) !  14 melting of ice [kg/kg/s]
+    idx = idx + 1 ! CS mixed-phase freezing idx=15
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qcrfrz(:)) ! 15 freezing of cloud droplets and rain [kg/kg/s]
+    idx = idx + 1 ! CS in-situ freezing idx=16
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qinuc2(:)) + SUM(qinuc3(:)) ! 16 cirrus in-situ freezing [kg/kg/s]
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qcheti(:)) ! immersion freezing of cloud droplets !ABS
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qcheti(:)) ! 17 immersion freezing of cloud droplets [kg/kg/s]
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qrhetc(:)) ! contact freezing of rain !ABS
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qrhetc(:)) ! 18 contact freezing of rain [kg/kg/s]
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qrheti(:)) ! immersion freezing of rain !ABS
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qrheti(:)) ! 19 immersion freezing of rain [kg/kg/s]
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qcshd(:)) ! source of rain mass due to colling/wet growth and shedding ABS added
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qcshd(:)) ! 20 rain mass from shedding [kg/kg/s]
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qcmul(:)) ! rime-splintering of cloud water ABS added
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qcmul(:)) ! 21 rime-splintering of cloud water [kg/kg/s]
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qrmul(:)) ! rime-splintering of rain ABS added
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qrmul(:)) ! 22 rime-splintering of rain [kg/kg/s]
+
+    ! number rates (N, # kg-1 s-1)
     idx = idx + 1
-  
-    !BG 3d number rates, focused on ice/freezing
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(ninuc(:))  !(some sort of) deposition freezing [mixed-phase]
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(ninuc(:))  ! 23 deposition freezing mixed-phase
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(ninuc2(:)) !cirrus freezing from Mohler (if enabled) [cirrus]
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(ninuc2(:)) ! 24 Mohler depo freezing cirrus
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(ninuc3(:)) !cirrus freezing from Liu and Penner HOM+HET or only HOM [cirrus]  
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(ninuc3(:)) ! 25 LP cirrus freezing number
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(ncheti(:)) !immersion freezing of cloud droplets [mixed-phase]
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(ncheti(:)) ! 26 immersion freezing droplets (number)
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(nrheti(:)) !immersion freezing of rain [mixed phase]
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(nrheti(:)) ! 27 immersion freezing rain (number)
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(nimul(:)) !multiplication of ice by rime splintering/Hallet-Mossop, enabled only with multiple cat [mixed phase]
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(nimul(:))  ! 28 rime-splintering (number)
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(nimlt(:)) ! melting of ice [#/m3]
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(nimlt(:))  ! 29 melting (number)
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(nisub(:)) ! sublimation of ice [#/m3] I think all in units /s due to multipl with odt
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(nisub(:))  ! 30 sublimation (number)
     idx = idx + 1
-    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(nislf(:)) ! change in ice number from collection within a category [#/m3]
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(nislf(:))  ! 31 self-collection (number)
+
+   ! qcrfrz_h (index 32): homogeneous freezing mass is computed later (k_loop_fz)
+    idx = idx + 1
+   ! nrchomi (index 33): homogeneous freezing number is computed later (k_loop_fz)
+   idx = idx + 1
+
+   ! additional mixed-phase/freezing diagnostics (indices 34-44)
+    idx = idx + 1
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(ncrfrz(:)) ! 34 total freezing number (cloud+rain)
+    idx = idx + 1
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(nchetc(:)) ! 35 droplet contact freezing number
+    idx = idx + 1
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(nrhetc(:)) ! 36 contact freezing rain (number)
+    idx = idx + 1
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(nrshdr(:)) ! 37 rain number source from shedding
+    idx = idx + 1
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(ncshdc(:)) ! 38 rain number source from cloud-ice shedding
+    idx = idx + 1
+    if (SUM(qccol(:)) .gt. 0.) then
+       micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(rhorime_c(:)*qccol(:))/SUM(qccol(:)) ! 39 collection of cloud water by ice (rime density)
+    else
+       micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(rhorime_c(:))/real(nCat) ! 39
+    endif
+    idx = idx + 1
+    micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + ncnuc ! 40 number of cloud droplets activated from CCN
+    idx = idx + 1
+    if (SUM(qrcol(:)) .gt. 0.) then
+       micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(rhorime_r(:)*qrcol(:))/SUM(qrcol(:)) ! 41 collection of rain mass by ice (rime density)
+    else
+       micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(rhorime_r(:))/real(nCat)
+    endif
+
     fidx = idx !final idx
+    if (debug_on) then
+       if (idx .ne. nmicro_process_rates) then
+          print*, '*** ERROR in P3_MAIN: micro_proc_rates index mismatch: idx=',idx,' expected=',nmicro_process_rates
+          global_status = STATUS_ERROR
+          return
+       endif
+    endif
 endif
 !SAM additions end
 
@@ -4433,7 +4464,10 @@ endif
                    V_nit(k) = f1pr01*rhofaci(i,k)     !number-weighted    fall speed (with density factor)
                   !V_zit(k) = f1pr19*rhofaci(i,k)     !moment6-weighted fall speed (with density factor)
                  !==
-
+                   if (const_sedimentation) then
+                      V_qit(k) = 0.4
+                      V_nit(k) = 0.32
+                   endif
                 endif qi_notsmall_i1
 
                 Co_max = max(Co_max, V_qit(k)*dt_left*inv_dzq(i,k))
@@ -4651,13 +4685,15 @@ endif
           !nrhomi(iice_dest) = N_nuc !BG
        !endif
           !BG
-          if (no_ice_nucleation .or. no_hom_ice_nucleation) then
-            qrhomi(iice_dest) = 0.
-            nrhomi(iice_dest) = 0.
-          else
-            qrhomi(iice_dest) = Q_nuc
-            nrhomi(iice_dest) = N_nuc
-          end if
+               if (no_ice_nucleation .or. no_hom_ice_nucleation) then
+                  qrhomi(iice_dest) = 0.
+                  nrhomi(iice_dest) = 0.
+               else
+                  ! Keep homogeneous freezing diagnostics in rate units (per second), consistent
+                  ! with qchomi/nchomi and with micro_proc_rates output conventions.
+                  qrhomi(iice_dest) = Q_nuc*odt ! CS added *odt to convert to rate units for output
+                  nrhomi(iice_dest) = N_nuc*odt
+               end if
           !BG end
 
        endif
@@ -4665,15 +4701,12 @@ endif
          ncrfrz_hom=SUM(nrhomi(:))+SUM(nchomi(:))
       !BG micro proc rates here as hom nucleation done only later than rest
       if (do_accumulate_micro_proc_rates) then
-         idx = fidx ! final idx from earlier accumulation
-         ! store homogeneous freezing mass (qcrfrz_hom = SUM(qrhomi)+SUM(qchomi))
-         idx = idx + 1
-         micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + SUM(qrhomi(:)) + SUM(qchomi(:))
-         ! store homogeneous freezing number (nrhomi+nchomi)
-         idx = idx + 1
-         micro_proc_rates(i,k,idx) = micro_proc_rates(i,k,idx) + (SUM(nrhomi(:)) + SUM(nchomi(:)))
-
-      end if
+         ! Fill entries that depend on homogeneous freezing, using the same ordering as
+         ! micro_process_rate_names in micro_params.f90:
+         !  32: qcrfrz_h, 33: nrchomi
+         micro_proc_rates(i,k,32) = micro_proc_rates(i,k,32) + SUM(qrhomi(:)) + SUM(qchomi(:))
+         micro_proc_rates(i,k,33) = micro_proc_rates(i,k,33) + SUM(nrhomi(:)) + SUM(nchomi(:))
+      endif
       !BG end
 
     enddo k_loop_fz
@@ -4756,7 +4789,6 @@ endif
                                              !qirim(i,k,iice),zitot(i,k,iice),rhop)
 
              call access_lookup_table(dumjj,dumii,dumi, 2,dum1,dum4,dum5,f1pr02)
-             call access_lookup_table(dumjj,dumii,dumi, 1,dum1,dum4,dum5,f1pr01)
              call access_lookup_table(dumjj,dumii,dumi, 6,dum1,dum4,dum5,f1pr06)
              call access_lookup_table(dumjj,dumii,dumi, 7,dum1,dum4,dum5,f1pr09)
              call access_lookup_table(dumjj,dumii,dumi, 8,dum1,dum4,dum5,f1pr10)
@@ -4778,8 +4810,14 @@ endif
 
   ! note that reflectivity from lookup table is normalized, so we need to multiply by N
              diag_vmi(i,k,iice)   = f1pr02*rhofaci(i,k)
-             if (present(diag_vni)) diag_vni(i,k,iice) = f1pr01*rhofaci(i,k)
+             diag_vni(i,k,iice)   = f1pr01*rhofaci(i,k)  !CS number-weighted fall speed
+             ! CS sensitivity test:  save the constants for the ice fall speeds in the diagnostics for comparison with the lookup table values
+             if (const_sedimentation) then
+                diag_vmi(i,k,iice)   = 0.4
+                diag_vni(i,k,iice)   = 0.32
+             endif ! CS end
              diag_effi(i,k,iice)  = f1pr06 ! units are in m
+             !write(*, *) 'P3_DBG f1pr06: assigned for i=', i, ' k=', k, ' iice=', iice, ' value=', f1pr06*1e6 !good !CS
              diag_di(i,k,iice)    = f1pr15
              diag_rhoi(i,k,iice)  = f1pr16
           ! note factor of air density below is to convert from m^6/kg to m^6/m^3
@@ -5198,7 +5236,7 @@ endif
 !     enddo
 !    enddo !i-loop
 !.....................................................................................
-
+   !write(*, *) 'P3_DBG end of p3_main: max(diag_effi), min(diag_effi) = ', MAXVAL(diag_effi), MINVAL(diag_effi) !CS !CS good
  return
 
  END SUBROUTINE p3_main
